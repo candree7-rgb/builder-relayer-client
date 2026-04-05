@@ -5,7 +5,6 @@ import {
     encodeFunctionData,
     prepareEncodeFunctionData,
     createWalletClient,
-    createPublicClient,
     Hex,
     http,
     zeroHash,
@@ -25,6 +24,7 @@ const USDC = "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174";
 const CTF = "0x4d97dcd97ec945f40cf65f87097ace5ea0476045";
 const NEG_RISK_ADAPTER = "0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296";
 const DELAY_BETWEEN_REDEEMS_MS = 3000; // 3 seconds between redeems
+const DEFAULT_RPC = "https://polygon-rpc.com"; // free public RPC, no key needed
 
 // --- ABIs ---
 const ctfRedeemAbi = parseAbi([
@@ -33,10 +33,6 @@ const ctfRedeemAbi = parseAbi([
 
 const nrAdapterRedeemAbi = parseAbi([
     "function redeemPositions(bytes32 conditionId, uint256[] amounts)",
-]);
-
-const ctfBalanceAbi = parseAbi([
-    "function balanceOf(address owner, uint256 id) view returns (uint256)",
 ]);
 
 const ctfPrepared = prepareEncodeFunctionData({
@@ -143,33 +139,12 @@ async function isMarketResolved(conditionId: string): Promise<{ resolved: boolea
     return { resolved: false, negRisk: false };
 }
 
-/**
- * Get on-chain CTF token balance for a specific token ID
- */
-async function getTokenBalance(
-    publicClient: any,
-    owner: string,
-    tokenId: string,
-): Promise<bigint> {
-    try {
-        const balance = await publicClient.readContract({
-            address: CTF as Hex,
-            abi: ctfBalanceAbi,
-            functionName: "balanceOf",
-            args: [owner as Hex, BigInt(tokenId)],
-        });
-        return balance as bigint;
-    } catch {
-        return BigInt(0);
-    }
-}
-
 // --- Main ---
 async function main() {
     console.log("=== Polymarket Auto-Redeem ===\n");
 
     // Validate env
-    const requiredEnv = ["PK", "RPC_URL", "RELAYER_URL", "CHAIN_ID"];
+    const requiredEnv = ["PK", "RELAYER_URL"];
     for (const key of requiredEnv) {
         if (!process.env[key]) {
             console.error(`Missing env var: ${key}. Check your .env file.`);
@@ -177,18 +152,15 @@ async function main() {
         }
     }
 
+    const rpcUrl = process.env.RPC_URL || DEFAULT_RPC;
     const pk = privateKeyToAccount(process.env.PK as Hex);
     const wallet = createWalletClient({
         account: pk,
         chain: polygon,
-        transport: http(process.env.RPC_URL),
-    });
-    const publicClient = createPublicClient({
-        chain: polygon,
-        transport: http(process.env.RPC_URL),
+        transport: http(rpcUrl),
     });
 
-    const chainId = parseInt(process.env.CHAIN_ID!);
+    const chainId = parseInt(process.env.CHAIN_ID || "137");
     const relayerUrl = process.env.RELAYER_URL!;
 
     // Use builder creds if available
